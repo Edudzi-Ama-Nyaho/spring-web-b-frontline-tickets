@@ -10,4 +10,11 @@ public record TicketRequest(
 
     /** The longest email address the standard allows. */
     public static final int MAX_EMAIL_LENGTH = 254;
+
+    /** Trims the email before validation runs, so surrounding spaces don't make it invalid. */
+    public TicketRequest {
+        if (buyerEmail != null) {
+            buyerEmail = buyerEmail.trim();
+        }
+    }
 }
