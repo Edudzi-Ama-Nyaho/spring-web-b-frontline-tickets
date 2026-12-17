@@ -1,15 +1,17 @@
 # DESIGN.md: claim a ticket (Frontline Tickets)
 
 The API design for the new ticket feature, written before any code change. Decisions are numbered
-D1 to D6 so other documents can refer to them.
+D1 to D9 so other documents can refer to them. Section 8 lists what changed after the design
+review on 17 Dec 2026.
 
 ## 1. The feature
 
 The starter is Frontline Tickets' catalogue: events and the ticket types on sale. This feature adds
 the ticket desk. A buyer claims one ticket of a chosen ticket type; the API issues it, refuses
 clearly when that ticket type is sold out, and never issues a second ticket when the same request
-arrives twice. Issued tickets are never deleted, so a disputed purchase can always be reconstructed.
-The existing endpoints and their 12 tests stay exactly as they are.
+arrives twice. Issued tickets are never deleted and stand on their own, so a disputed purchase can
+always be reconstructed, even after its event is removed. The existing endpoints and their 12
+tests stay exactly as they are.
 
 ## 2. Resource model
 
@@ -21,7 +23,7 @@ A **ticket** (new) is one issued place: it uses one place of one ticket type's c
 | `id` | UUID | made by the server |
 | `eventId`, `ticketTypeId` | Long | the path |
 | `ticketTypeName`, `price` | String, BigDecimal | copied from the ticket type when the ticket is issued |
-| `buyerEmail` | String | the request body |
+| `buyerEmail` | String | the request body, trimmed and stored in lower case |
 | `issuedAt` | Instant | set by the server |
 | `idempotencyKey` | UUID | the `Idempotency-Key` header; stored, never returned |
 
@@ -32,31 +34,40 @@ key.
 **Response body:** every field above except `idempotencyKey`.
 
 The name and price are copied because a ticket type can be edited at any time
-(`TicketTypeService.update` replaces the whole object); without the copy, the history would show
-today's price rather than the price paid.
+(`TicketTypeService.update` replaces the whole object). With the copy, a ticket needs nothing else
+to be read: it stands alone even after its ticket type or event is deleted.
 
 ## 3. Endpoints
 
 | Verb | URI | Purpose |
 | --- | --- | --- |
 | POST | `/api/events/{eventId}/ticket-types/{ticketTypeId}/tickets` | claim a ticket |
-| GET | `/api/events/{eventId}/ticket-types/{ticketTypeId}/tickets/{ticketId}` | read one ticket |
+| GET | `/api/tickets/{ticketId}` | read one ticket |
+| GET | `/api/tickets?buyerEmail={email}` | find a buyer's tickets (disputes) |
+| GET | `/api/events/{eventId}/ticket-types/{ticketTypeId}/availability` | places left (D9) |
+| GET | `/api/events/{eventId}/sales` | sales and revenue per ticket type (D9) |
 
 The POST needs the header `Idempotency-Key`, a UUID the client makes once per purchase and sends
-again on every retry. The GET exists so that the `Location` of a 201 points at something a client
-can fetch.
+again on every retry. A ticket is read at `/api/tickets/{ticketId}` rather than under its event,
+so it can still be read after the event or ticket type is deleted; the `Location` of a 201 points
+there.
 
 ## 4. Status codes
 
-| Outcome | Code |
-| --- | --- |
-| First request: ticket issued | 201, the ticket, `Location` |
-| Retry: same key, same request | 200, the same ticket, the same `Location` |
-| Ticket type sold out | 409 |
-| Unknown event or ticket type, or a ticket type of another event | 404 |
-| Invalid body | 400, with field-level detail |
-| `Idempotency-Key` missing or not a UUID | 400, with field-level detail |
-| Same key, different request | 422 |
+| Request | Outcome | Code |
+| --- | --- | --- |
+| POST ticket | First request: ticket issued | 201, the ticket, `Location` |
+| POST ticket | Retry: same key, same request | 200, the stored ticket, the same `Location` |
+| POST ticket | Ticket type sold out | 409 |
+| POST ticket | Unknown event or ticket type, or a ticket type of another event | 404 |
+| POST ticket | Invalid body | 400, with field-level detail |
+| POST ticket | `Idempotency-Key` missing or not a UUID | 400, with field-level detail |
+| POST ticket | Same key, different request | 422 |
+| GET one ticket | Found / not found | 200 / 404 |
+| GET by buyer | Found any, or none | 200, a list (empty if none) |
+| GET by buyer | `buyerEmail` missing or not an email | 400, with field-level detail |
+| GET availability | Found / unknown event or ticket type | 200 / 404 |
+| GET sales | Found / unknown event | 200 / 404 |
 
 Every error uses the starter's existing error body, `ApiError` (timestamp, status, error,
 message, fields). No second error format is added.
@@ -64,7 +75,7 @@ message, fields). No second error format is added.
 ## 5. Decisions
 
 **D1. A ticket belongs to a ticket type.** Capacity lives on the ticket type, and every ticket type
-already belongs to one event, so the event stays in the path. "Sold out" then means one ticket
+already belongs to one event, so the event stays in the POST path. "Sold out" then means one ticket
 type's issued tickets against its own capacity. Pointing the ticket at the event was rejected:
 event 1 has two ticket types, so the server would have to guess which one the buyer meant. Cost: a
 three-level URI. The brief says a buyer "claims a ticket for an event"; the event is still named in
@@ -103,13 +114,16 @@ sequenceDiagram
     A-->>B: 200, the same ticket
 ```
 
+**The same request** means the same event, the same ticket type and the same buyer email, after
+the email is trimmed and lower-cased, so `Ama@example.com` and `ama@example.com` are one buyer.
+
 The ticket service checks in this order:
 
 1. The key is present and a UUID, and the body is valid. If not: 400.
 2. Look up the key.
-   - Found, same request: if the event and ticket type still exist, 200 with the stored ticket;
-     if either has been deleted, 404. Nothing is saved.
-   - Found, different request (another ticket type or another email): 422. Nothing is saved.
+   - Found, same request: 200 with the stored ticket, even if the event or ticket type has since
+     been deleted. Nothing is saved.
+   - Found, different request: 422. Nothing is saved.
    - Not found: go on.
 3. The event and ticket type exist, and the ticket type belongs to the event. If not: 404.
 4. The ticket type has a place left. If not: 409. Nothing is saved.
@@ -120,12 +134,10 @@ flowchart TD
     A["POST ticket"] --> B(["Key and body valid?"])
     B -->|no| R400["400"]
     B -->|yes| K(["Key stored?"])
-    K -->|"same request"| X(["Event and type still exist?"])
-    X -->|yes| R200["200, the stored ticket"]
-    X -->|no| R404a["404"]
+    K -->|"same request"| R200["200, the stored ticket"]
     K -->|"different request"| R422["422"]
     K -->|no| E(["Event and type exist?"])
-    E -->|no| R404b["404"]
+    E -->|no| R404["404"]
     E -->|yes| S(["Place left?"])
     S -->|no| R409["409, nothing saved"]
     S -->|yes| R201["Save ticket and key: 201"]
@@ -137,18 +149,21 @@ flowchart TD
 | Places used | 1 | still 1 |
 | Response | 201, the ticket, `Location` | 200, the same ticket, the same `Location` |
 
-The key is checked before the sold-out check, so the buyer whose ticket took the last place still
-gets it on retry instead of "sold out". A retry of a refused request finds no key, because nothing
-was saved, and is checked again as a new request. Deleting keys when an event is deleted was
-considered and rejected: it would change `EventService.delete` and destroy history. Cost: after a
-delete, a retry gets 404 instead of the ticket.
+The key is checked before the existence and sold-out checks, so a buyer whose request took the
+last place, or whose event was deleted afterwards, still gets the ticket on retry. A retry of a
+refused request finds no key, because nothing was saved, and is checked again as a new request.
 
-**D6. Two requests at the same moment: atomic map operations.** Checking and saving in two separate
-steps lets a second request slip in between: two buyers both see one place left, or a retry
-arrives while the first request is still running. Both steps therefore happen as one indivisible
-step. Tickets are stored in a map by key and created inside `compute` for that key, so a retry
-waits, then finds the ticket (200). Inside it, the ticket type's sold count is raised only if a
-place is left, again with `compute`; otherwise the step fails and nothing changes (409).
+**D6. Two requests at the same moment: atomic map operations.** Checking and saving in two
+separate steps lets a second request slip in between: two buyers both see one place left, or a
+retry arrives while the first request is still running. Steps 2 to 5 of D5 therefore run as one
+indivisible step, made of two atomic map operations in the ticket repository:
+
+- **Tickets by key.** Tickets are stored in a map by idempotency key and created inside `compute`
+  for that key. A second request with the same key waits, then finds the ticket.
+- **Sold count by ticket type.** A second map holds, for each ticket type, how many tickets have
+  been issued. Inside the key's step, the count is raised with `compute`, and **the capacity is
+  read inside that same `compute`**, so it is the capacity at that moment. If no place is left, the
+  step throws: neither map changes and the response is 409.
 
 ```mermaid
 sequenceDiagram
@@ -162,20 +177,138 @@ sequenceDiagram
     S-->>Kofi: none left: 409
 ```
 
+The details that keep it correct:
+
+- **The count is raised last.** The ticket is built first; raising the count is the last action
+  that can fail. If it fails (sold out), nothing has been stored, so a refused request never uses a
+  place. After it succeeds, the ticket is added to an index by ticket ID, which cannot be refused.
+- **One lock order.** The only code that nests the two maps takes the key's entry, then the sold
+  count. No code takes them the other way round: availability and the lookups read with plain
+  `get`, never `compute`. So the nesting cannot deadlock.
+- **A capacity change at the same moment.** The existing PUT on a ticket type does not take part in
+  this step, and it must not change. A PUT that lands between the capacity read and the raise can
+  let at most one in-flight ticket past a capacity that was just cut. Accepted, and tested.
+- **Capacity cut below the tickets already issued.** Issued tickets stay; every new request gets
+  409 until the capacity is raised above the number issued, and availability shows 0 places left.
+- **A delete at the same moment.** The existence check and the save are not one step with a delete
+  of the event or ticket type, because the existing DELETE endpoints cannot change. A ticket issued
+  in that instant is kept and stays readable at `/api/tickets/{ticketId}`, like every other ticket
+  of a deleted event. Accepted.
+
 Rejected: a hand-written lock (locks are the last resort); a lock per ticket type (the same key on
 two ticket types would slip through); an atomic counter alone (it stops overselling but not
 duplicates); a single worker queue (it serialises every request, like one lock); pre-made seats
 (capacity can change at any time through the existing PUT); a database (the starter has none).
 Costs: the map still locks one entry internally while the step runs; it works only while the API
-runs as one copy with data in memory; proving it needs a test that fires many requests at once.
+runs as one copy with data in memory; proving it needs tests that fire many requests at once.
+
+**D7. Claim history: every issued ticket, kept for good.** A ticket is never deleted. Each one
+holds the idempotency key, the buyer's email, when it was issued, and the name and price it was
+sold at, so a dispute can be answered from the ticket alone: one ticket per key shows that a retry
+never issued a second ticket. Tickets are found by ID or by buyer email (section 3), including
+after their event or ticket type is deleted. Retries and refused requests are not recorded; an
+attempts log was considered and rejected, because the brief asks for the history of purchases, and
+a purchase is an issued ticket.
+
+**D8. Ticket tiers: designed for, not built.** The founder plans tiers such as standard and VIP,
+"each with its own capacity and price". They can arrive in one of two ways.
+
+1. **A tier is another ticket type** ("VIP", 400.00, 20 places). The existing ticket-type endpoints
+   already create it, and the ticket feature works unchanged.
+2. **A tier sits inside a ticket type**: "Early bird" splits into standard (40 places at 100.00)
+   and VIP (10 places at 180.00). This is the harder case, and the design is built for it.
+
+For way 2, places and price come from the tier instead of the ticket type. In the ticket service,
+one private method decides what the sold count is counted against (today the ticket type; then the
+ticket type and tier), and one private method decides where capacity and price come from (today
+the ticket type; then its tier). Those two methods change. Added, without changing anything that
+exists: a `Tier` enum (fixed categories are an enum, never a string), an optional `tier` in the
+ticket request (missing means `STANDARD`, so today's clients keep working), a `tier` on the ticket,
+and endpoints to set each tier's capacity and price. The retry rules, the atomic step, the status
+codes and the controller do not change.
+
+Not built now: the business has not said which way it will choose, and way 2 would add a field to
+the ticket-type responses, which would change the existing endpoints.
+
+**D9. The improvement: a live sales view.** One feature, the same sales data at two levels:
+
+- **Per ticket type, for the website:** `GET .../availability` returns the capacity, the number
+  issued, the places left and whether it is sold out. The website can show "sold out" or "3 left"
+  before the buyer presses buy, so fewer buyers reach a 409 and fewer requests are sent over a
+  flaky connection only to be refused.
+- **Per event, for the founder:** `GET /api/events/{eventId}/sales` returns, for each ticket type,
+  the number issued, the places left, whether it is sold out, and the revenue, plus the event's
+  totals. It shows what an event earned and which ticket types sell out.
+
+The revenue adds up the prices copied onto the tickets (D7), so it stays correct after a price is
+edited, and tickets of a deleted ticket type still count under their copied name. It is built on
+the sold count from D6 and the history from D7, so it shows the design paying off. It is read-only
+and on new routes, so no existing endpoint changes, and it reads with plain `get`, outside the
+atomic step. Cost: a snapshot, so a place shown as free can be taken a moment later; the POST
+stays the authority and still answers 409. The event view reads every ticket, like the buyer
+lookup (section 9).
+
+Considered and rejected: a per-buyer limit (useful, but a new rule rather than a view for the
+business); a buyer cancelling a ticket (with no authentication and an email lookup that returns
+ticket IDs, anyone could cancel anyone's tickets); event cancellation (it changes how the existing
+event endpoints behave); checking tickets at the door (a second concurrency problem for the time
+left); an attempts log (rejected in D7).
 
 ## 6. What stays exactly as it is
 
 The feature lives in new classes. The global handler gets entries for the feature's own new
-exceptions only. The key is read as text and checked by the ticket service, so the errors the
-existing endpoints return today (for example for `/api/events/abc`) do not change.
+exceptions only. The key and the buyer-email query are read as text and checked by the ticket
+service, so the errors the existing endpoints return today (for example for `/api/events/abc`) do
+not change. The 12 given tests run after every change, and the final OpenAPI description is
+compared with the baseline: existing paths must be identical.
 
-## 7. Known limits so far
+## 7. Test plan
+
+| Area | Test | Expected |
+| --- | --- | --- |
+| Existing | The 12 given tests | all green after every change |
+| Existing | Existing paths in `/v3/api-docs` against `evidence/baseline-api-docs.json` | identical |
+| Issue | First request | 201, `Location` to `/api/tickets/{id}`, body as section 2 |
+| Retry | Same key and body again | 200, the same ticket; one ticket stored |
+| Retry | Same key, email in other capitals or with spaces | 200, the same ticket |
+| Retry | Same key after the event is deleted | 200, the stored ticket |
+| Concurrency | Many threads, the same key, started together | one ticket; every response has its ID |
+| Concurrency | Many threads, different keys, capacity K | exactly K tickets; the rest 409 |
+| Concurrency | The same key on two ticket types at once | one 201, one 422; one ticket |
+| Capacity | Issue 3, cut capacity to 2 by PUT, then a new request | 409; the 3 tickets remain |
+| Errors | Key missing; key not a UUID | 400 with the key named in `fields` |
+| Errors | Email missing, invalid, or over 254 characters | 400 with `buyerEmail` in `fields` |
+| Errors | Unknown event; unknown ticket type; ticket type of another event | 404 |
+| Errors | Sold out | 409, and the sold count is unchanged |
+| Errors | Same key, different email | 422, and no ticket added |
+| Read | Ticket by ID, also after its event is deleted; unknown ID | 200; 404 |
+| Lookup | By buyer email with tickets; with none; parameter missing | 200 list; 200 empty list; 400 |
+| Availability | After 2 of 5 issued; unknown ticket type | capacity 5, issued 2, left 3; 404 |
+| Sales | 2 tickets at 100.00, then the price edited to 120.00 | revenue 200.00, not 240.00 |
+| Sales | A ticket type sold out; another with no tickets | sold out true; issued 0, revenue 0.00 |
+| Sales | Tickets of a ticket type that was then deleted; unknown event | still counted; 404 |
+
+Concurrency tests start their threads together with a latch and wait for them to finish; none
+relies on a `sleep`, so a slow machine cannot make them pass or fail by chance.
+
+## 8. Changes after the design review (17 Dec 2026)
+
+- A ticket stands alone: `GET /api/tickets/{ticketId}` replaces the GET under the ticket type, and
+  a retry after its event is deleted now gets 200 with the stored ticket instead of 404.
+- Added the buyer lookup, `GET /api/tickets?buyerEmail=`, for disputes.
+- Defined the same request, with the email trimmed and lower-cased.
+- D6 now says where the sold count lives, that capacity is read in the same step, what a capacity
+  cut does, that the count is raised last, the lock order, and the accepted delete race.
+- Added D7 (history), D8 (tiers), D9 (the improvement: a live sales view), the test plan and two
+  known limits.
+
+## 9. Known limits
 
 - One running copy, data in memory: a restart empties issued tickets, as it already empties events.
-- The API has no event cancellation, so a 404 after a delete cannot say why the event is gone.
+- No authentication: a ticket shows the buyer's email, and anyone who knows an email can list that
+  buyer's tickets. Ticket IDs are UUIDs, so a single ticket cannot be found by guessing.
+- The buyer lookup reads every ticket, so it slows as tickets grow; an index by email is the next
+  step if it does.
+- A capacity cut that lands at the same instant as a request can let one ticket past it (D6).
+- Retries and refused requests are not recorded (D7).
+- The API has no event cancellation, so nothing tells a buyer that their event has been removed.
