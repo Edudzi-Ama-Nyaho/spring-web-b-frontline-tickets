@@ -1,0 +1,53 @@
+Baseline: the given tests on the untouched starter (commit
+"Add the untouched Frontline Tickets starter"), run on 17 Dec 2026
+from IntelliJ's Maven panel (Lifecycle > test), Maven 3 bundled with
+IntelliJ 2026.3, JDK 25 compiling for release 21.
+
+Left out of the raw output: IntelliJ's mvn launcher line, Maven's
+download and local-cache notices, and the Spring Boot start-up logs
+and JVM agent warnings printed during the tests. Only Maven's [INFO]
+lines are kept. Local folder paths are replaced with [project folder].
+
+[INFO] Scanning for projects...
+[INFO]
+[INFO] -----------------< com.amalitech.training:events-api >------------------
+[INFO] Building events-api 1.0.0
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO]
+[INFO] --- resources:3.5.0:resources (default-resources) @ events-api ---
+[INFO] Copying 1 resource from src\main\resources to target\classes
+[INFO] Copying 0 resource from src\main\resources to target\classes
+[INFO]
+[INFO] --- compiler:3.15.0:compile (default-compile) @ events-api ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 15 source files with javac [debug parameters release 21] to target\classes
+[INFO]
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ events-api ---
+[INFO] skip non existing resourceDirectory [project folder]\src\test\resources
+[INFO]
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ events-api ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 2 source files with javac [debug parameters release 21] to target\test-classes
+[INFO]
+[INFO] --- surefire:3.5.6:test (default-test) @ events-api ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO]
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running com.frontline.tickets.EventApiTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.080 s -- in com.frontline.tickets.EventApiTest
+[INFO] Running com.frontline.tickets.TicketTypeApiTest
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.932 s -- in com.frontline.tickets.TicketTypeApiTest
+[INFO]
+[INFO] Results:
+[INFO]
+[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0
+[INFO]
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  23.046 s
+[INFO] Finished at: 2026-12-17T09:40:11Z
+[INFO] ------------------------------------------------------------------------
