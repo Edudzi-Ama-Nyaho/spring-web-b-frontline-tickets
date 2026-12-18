@@ -23,7 +23,8 @@ and its cost, is in `DESIGN.md`.
 
 ## What you need
 
-- **JDK 21 or later.** Check with `java -version`. The project compiles for Java 21.
+- **JDK 21 or later.** Check with `java -version`. The project compiles for Java 21
+  (`java.version` in `pom.xml`).
 - **Maven**, or an IDE that runs Maven (IntelliJ IDEA's Maven panel runs the same goals).
 
 Data is held in memory: nothing to install, and a restart starts from the sample data.
@@ -96,6 +97,9 @@ DESIGN.md section 4 and D4.
 | `TicketConcurrencyTest` | 3 | 40 threads: one key; many keys on 5 places; one key, two types |
 | `SalesApiTest` | 11 | Availability and event sales, including a price edit and a deleted type |
 
+**CI:** GitHub Actions (`.github/workflows/ci.yml`) runs `mvn test` with JDK 21 on every push to
+any branch and on every pull request to `main`.
+
 The retry tests: `retryWithTheSameKeyReturns200AndTheSameTicket`, `retryDoesNotIssueASecondTicket`
 and `simultaneousRequestsWithOneKeyIssueOneTicket`. The no-overselling test:
 `simultaneousRequestsWithDifferentKeysIssueExactlyTheCapacity`.
@@ -130,6 +134,7 @@ and `simultaneousRequestsWithOneKeyIssueOneTicket`. The no-overselling test:
 | `model/Ticket.java`, `dto/` | The ticket and the request and response bodies |
 | `web/GlobalExceptionHandler.java` | The starter's handler, with three new error cases added |
 | `config/` | The clock (fixed in tests) and the OpenAPI title |
+| `.github/workflows/ci.yml` | CI: runs the tests on every push and pull request |
 
 Java packages are under `src/main/java/com/frontline/tickets/`.
 
