@@ -4,6 +4,18 @@ The API design for the new ticket feature, written before any code change. Decis
 D1 to D10 so other documents can refer to them. Section 8 lists what changed after the design
 review on 17 Dec 2026. D10 was added during the build, on 18 Dec 2026.
 
+## Summary, most important first
+
+1. **A retry never creates a second ticket:** an `Idempotency-Key` header, and a retry gets the
+   stored ticket with 200 (D3 to D5).
+2. **A ticket type is never oversold:** the capacity check and the sold count are one atomic step
+   (D6).
+3. **The existing endpoints behave exactly as before;** the OpenAPI description now lists their
+   real codes, a documentation-only change (D10).
+4. **The improvement: a live sales view** of places left and revenue (D9).
+5. **Ready for ticket tiers** without a rewrite (D8).
+6. **Every ticket is kept**, readable by ID and by buyer email (D7).
+
 ## 1. The feature
 
 The starter is Frontline Tickets' catalogue: events and the ticket types on sale. This feature adds
