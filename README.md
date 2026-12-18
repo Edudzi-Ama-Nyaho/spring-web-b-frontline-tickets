@@ -125,6 +125,10 @@ and `simultaneousRequestsWithOneKeyIssueOneTicket`. The no-overselling test:
 
 ## Files
 
+The untouched starter is the repository's first commit, "Add the untouched Frontline Tickets
+starter" (`git log --reverse` lists it first), so the original can be checked out and run beside
+this version, and a diff against it shows every change.
+
 | Where | What |
 | --- | --- |
 | `DESIGN.md` | The design: resource model, endpoints, status codes, decisions D1 to D10, limits |

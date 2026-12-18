@@ -345,6 +345,8 @@ relies on a `sleep`, so a slow machine cannot make them pass or fail by chance.
   added here, because putting Spring Security in front of the API would change every existing
   endpoint. Ticket IDs are UUIDs, so a single ticket cannot be found by guessing; whoever holds a
   ticket's ID can read it, email included, like a booking reference.
+- The ticket and request records print every field in `toString()`, the email included. The code
+  never logs a ticket or a request: the log lines name only keys and IDs (D7).
 - The buyer-email query is checked for a simple shape (text, `@`, text, a dot, text), not every
   rule of an email address; the request body uses Bean Validation's `@Email`.
 - The buyer lookup reads every ticket, so it slows as tickets grow; an index by email is the next
