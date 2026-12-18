@@ -1,5 +1,6 @@
 package com.frontline.tickets.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 
 /**
@@ -8,10 +9,10 @@ import java.math.BigDecimal;
  */
 public record TicketTypeSales(
         Long ticketTypeId,
-        String name,
-        Integer capacity,
+        @Schema(description = "The name the tickets were sold under") String name,
+        @Schema(description = "null for a deleted ticket type") Integer capacity,
         int issued,
-        Integer placesLeft,
-        Boolean soldOut,
-        BigDecimal revenue) {
+        @Schema(description = "null for a deleted ticket type") Integer placesLeft,
+        @Schema(description = "null for a deleted ticket type") Boolean soldOut,
+        @Schema(description = "Sum of the prices the tickets were sold at") BigDecimal revenue) {
 }

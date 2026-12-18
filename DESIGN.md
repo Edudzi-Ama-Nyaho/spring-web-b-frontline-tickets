@@ -1,8 +1,8 @@
 # DESIGN.md: claim a ticket (Frontline Tickets)
 
 The API design for the new ticket feature, written before any code change. Decisions are numbered
-D1 to D9 so other documents can refer to them. Section 8 lists what changed after the design
-review on 17 Dec 2026.
+D1 to D10 so other documents can refer to them. Section 8 lists what changed after the design
+review on 17 Dec 2026. D10 was added during the build, on 18 Dec 2026.
 
 ## 1. The feature
 
@@ -254,13 +254,23 @@ ticket IDs, anyone could cancel anyone's tickets); event cancellation (it change
 event endpoints behave); checking tickets at the door (a second concurrency problem for the time
 left); an attempts log (rejected in D7).
 
+**D10. The OpenAPI description matches what every endpoint really returns.** Springdoc cannot see
+inside a method, so for the starter's endpoints it guessed "200 OK": creating an event is
+documented as 200 but returns 201, a delete as 200 but returns 204, and no 400 or 404 is listed.
+We added labels (`@Operation`, `@ApiResponses`) above those methods to correct the description.
+No endpoint changed: the routes, method bodies and status codes are as the starter wrote them,
+and the 12 given tests still pass unchanged. Cost: the existing paths in the final description
+differ from the baseline, so the check in section 6 became "every difference is documentation
+only". Considered and rejected: labelling only the new endpoints, which would leave the
+description wrong for the endpoints that already exist.
+
 ## 6. What stays exactly as it is
 
 The feature lives in new classes. The global handler gets entries for the feature's own new
 exceptions only. The key and the buyer-email query are read as text and checked by the ticket
 service, so the errors the existing endpoints return today (for example for `/api/events/abc`) do
 not change. The 12 given tests run after every change, and the final OpenAPI description is
-compared with the baseline: existing paths must be identical.
+compared with the baseline: on existing paths, every difference must be documentation only (D10).
 
 ## 7. Test plan
 
