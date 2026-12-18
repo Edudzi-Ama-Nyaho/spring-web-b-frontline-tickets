@@ -85,7 +85,8 @@ there.
 | GET sales | Found / unknown event | 200 / 404 |
 
 Every error uses the starter's existing error body, `ApiError` (timestamp, status, error,
-message, fields). No second error format is added.
+message, fields). No second error format is added. The one exception, a body that is not valid
+JSON, is inherited from the starter (section 9).
 
 ## 5. Decisions
 
@@ -344,3 +345,15 @@ relies on a `sleep`, so a slow machine cannot make them pass or fail by chance.
 - A capacity cut that lands at the same instant as a request can let one ticket past it (D6).
 - Retries and refused requests are not recorded (D7).
 - The API has no event cancellation, so nothing tells a buyer that their event has been removed.
+
+Inherited from the starter and kept as it is, because changing it could change how the existing
+endpoints behave:
+- **Dependencies:** on 17 Dec 2026, IntelliJ's dependency scan (Mend) flagged 20 vulnerable
+  transitive dependencies under Spring Boot 4.1.2. Moving to a patched Boot release is a separate
+  change, to be tested against the given tests. Open action, owner Edudzi Nyaho: upgrade on its own
+  branch and pull request.
+- **Malformed JSON:** a body that is not valid JSON is answered by Spring Boot's default error
+  handling, not with `ApiError`, on every endpoint. The starter's handler has no case for it, and
+  adding one would change the existing endpoints' error body.
+- **Style:** the starter's controllers, services and handler keep their wildcard imports, lines over
+  100 characters and one-letter names. The feature's own files follow the style rules.

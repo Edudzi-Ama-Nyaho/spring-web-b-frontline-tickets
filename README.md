@@ -83,7 +83,8 @@ New:
 
 Claiming a ticket answers 201 (issued), 200 (a retry), 400 (key missing or not a UUID, or an
 invalid email), 404 (unknown event or ticket type), 409 (sold out) or 422 (the key was used for a
-different request). Every error uses the starter's `ApiError` body. Why each code is right:
+different request). Every one of these errors uses the starter's `ApiError` body (one exception:
+DESIGN.md section 9). Why each code is right:
 DESIGN.md section 4 and D4.
 
 ## The tests
@@ -144,3 +145,8 @@ The full list, with reasons, is DESIGN.md section 9. In short: data lives in mem
 copy; there is no authentication, so anyone who knows an email can list that buyer's tickets; the
 buyer lookup and the event sales view read every ticket, so they slow as tickets grow; and retries
 and refusals are not recorded.
+
+Kept from the starter on purpose (DESIGN.md section 9): its dependencies, which a scan flagged as
+vulnerable, are not upgraded; a body that is not valid JSON gets Spring Boot's default error, not
+`ApiError`; and its own code style is left as written. Changing any of these could change how the
+existing endpoints behave.
