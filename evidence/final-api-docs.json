@@ -636,8 +636,8 @@
         "tags": [
           "Tickets"
         ],
-        "summary": "List a buyer's tickets, oldest first",
-        "description": "For disputes. The email is compared trimmed and ignoring case.",
+        "summary": "Internal: list a buyer's tickets, oldest first",
+        "description": "For the support team handling disputes. There is no authentication, so this endpoint must not be reachable from the public website (DESIGN.md section 9). The email is compared trimmed and ignoring case.",
         "operationId": "getBuyerTickets",
         "parameters": [
           {
