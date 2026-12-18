@@ -63,8 +63,7 @@ public class TicketService {
         }
         if (!isSameRequest(ticket, input)) {
             log.info("Refused key {}: already used for a different request", key);
-            throw new IdempotencyKeyReusedException(
-                    "Idempotency-Key " + key + " was already used for a different request");
+            throw new IdempotencyKeyReusedException(key);
         }
         log.info("Returned ticket {} again for retried key {}", ticket.id(), key);
         return new IssuedTicket(toResponse(ticket), false);
@@ -106,8 +105,7 @@ public class TicketService {
         if (!placeTaken) {
             log.info("Refused key {}: ticket type {} of event {} is sold out",
                     key, input.ticketTypeId(), input.eventId());
-            throw new SoldOutException("Ticket type " + input.ticketTypeId()
-                    + " for event " + input.eventId() + " is sold out");
+            throw new SoldOutException(input.eventId(), input.ticketTypeId());
         }
         return ticket;
     }
