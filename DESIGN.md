@@ -33,6 +33,9 @@ key.
 
 **Response body:** every field above except `idempotencyKey`.
 
+In code, `Ticket` is a Java record, unlike the starter's `Event` and `TicketType` classes: a
+ticket is never edited after it is issued, so it has no setters.
+
 The name and price are copied because a ticket type can be edited at any time
 (`TicketTypeService.update` replaces the whole object). With the copy, a ticket needs nothing else
 to be read: it stands alone even after its ticket type or event is deleted.
@@ -62,7 +65,7 @@ there.
 | POST ticket | Unknown event or ticket type, or a ticket type of another event | 404 |
 | POST ticket | Invalid body | 400, with field-level detail |
 | POST ticket | `Idempotency-Key` missing or not a UUID | 400, with field-level detail |
-| POST ticket | Same key, different request | 422 |
+| POST ticket | Same key, different request | 422 (Unprocessable Content) |
 | GET one ticket | Found / not found | 200 / 404 |
 | GET by buyer | Found any, or none | 200, a list (empty if none) |
 | GET by buyer | `buyerEmail` missing or not an email | 400, with field-level detail |
@@ -158,8 +161,8 @@ separate steps lets a second request slip in between: two buyers both see one pl
 retry arrives while the first request is still running. Steps 2 to 5 of D5 therefore run as one
 indivisible step, made of two atomic map operations in the ticket repository:
 
-- **Tickets by key.** Tickets are stored in a map by idempotency key and created inside `compute`
-  for that key. A second request with the same key waits, then finds the ticket.
+- **Tickets by key.** Tickets are stored in a map by idempotency key and created inside
+  `computeIfAbsent` for that key. A second request with the same key waits, then finds the ticket.
 - **Sold count by ticket type.** A second map holds, for each ticket type, how many tickets have
   been issued. Inside the key's step, the count is raised with `compute`, and **the capacity is
   read inside that same `compute`**, so it is the capacity at that moment. If no place is left, the
@@ -184,16 +187,19 @@ The details that keep it correct:
   place. After it succeeds, the ticket is added to an index by ticket ID, which cannot be refused.
 - **One lock order.** The only code that nests the two maps takes the key's entry, then the sold
   count. No code takes them the other way round: availability and the lookups read with plain
-  `get`, never `compute`. So the nesting cannot deadlock.
+  reads, never `compute`. So the nesting cannot deadlock.
 - **A capacity change at the same moment.** The existing PUT on a ticket type does not take part in
   this step, and it must not change. A PUT that lands between the capacity read and the raise can
-  let at most one in-flight ticket past a capacity that was just cut. Accepted, and tested.
+  let at most one in-flight ticket past a capacity that was just cut. Accepted. That instant is
+  too narrow to hit on purpose, so it is not tested; a cut made before a request is tested.
 - **Capacity cut below the tickets already issued.** Issued tickets stay; every new request gets
   409 until the capacity is raised above the number issued, and availability shows 0 places left.
 - **A delete at the same moment.** The existence check and the save are not one step with a delete
   of the event or ticket type, because the existing DELETE endpoints cannot change. A ticket issued
   in that instant is kept and stays readable at `/api/tickets/{ticketId}`, like every other ticket
   of a deleted event. Accepted.
+- **No overflow.** The sold count only rises while it is below the capacity, itself an `int`, so
+  it cannot wrap. Prices and revenue are `BigDecimal`, and ticket IDs are UUIDs.
 
 Rejected: a hand-written lock (locks are the last resort); a lock per ticket type (the same key on
 two ticket types would slip through); an atomic counter alone (it stops overselling but not
@@ -241,12 +247,12 @@ the ticket-type responses, which would change the existing endpoints.
   totals. It shows what an event earned and which ticket types sell out.
 
 The revenue adds up the prices copied onto the tickets (D7), so it stays correct after a price is
-edited, and tickets of a deleted ticket type still count under their copied name. It is built on
-the sold count from D6 and the history from D7, so it shows the design paying off. It is read-only
-and on new routes, so no existing endpoint changes, and it reads with plain `get`, outside the
-atomic step. Cost: a snapshot, so a place shown as free can be taken a moment later; the POST
-stays the authority and still answers 409. The event view reads every ticket, like the buyer
-lookup (section 9).
+edited, and tickets of a deleted ticket type still count under their copied name. It counts the
+tickets kept by D7 rather than reading the sold count from D6, because only the tickets carry the
+names and prices it needs. It is read-only and on new routes, so no existing endpoint changes, and
+it only reads, outside the atomic step. Cost: a snapshot, so a place shown as free can be taken a
+moment later; the POST stays the authority and still answers 409. The event view reads every ticket,
+like the buyer lookup (section 9).
 
 Considered and rejected: a per-buyer limit (useful, but a new rule rather than a view for the
 business); a buyer cancelling a ticket (with no authentication and an email lookup that returns
@@ -271,13 +277,15 @@ exceptions only. The key and the buyer-email query are read as text and checked 
 service, so the errors the existing endpoints return today (for example for `/api/events/abc`) do
 not change. The 12 given tests run after every change, and the final OpenAPI description is
 compared with the baseline: on existing paths, every difference must be documentation only (D10).
+The given tests are not modified, so their wildcard imports are kept as the starter wrote them;
+the feature's own files use explicit imports.
 
 ## 7. Test plan
 
 | Area | Test | Expected |
 | --- | --- | --- |
 | Existing | The 12 given tests | all green after every change |
-| Existing | Existing paths in `/v3/api-docs` against `evidence/baseline-api-docs.json` | identical |
+| Existing | Existing paths in `/v3/api-docs` against `evidence/baseline-api-docs.json` | documentation-only differences (D10) |
 | Issue | First request | 201, `Location` to `/api/tickets/{id}`, body as section 2 |
 | Retry | Same key and body again | 200, the same ticket; one ticket stored |
 | Retry | Same key, email in other capitals or with spaces | 200, the same ticket |
@@ -317,6 +325,8 @@ relies on a `sleep`, so a slow machine cannot make them pass or fail by chance.
 - One running copy, data in memory: a restart empties issued tickets, as it already empties events.
 - No authentication: a ticket shows the buyer's email, and anyone who knows an email can list that
   buyer's tickets. Ticket IDs are UUIDs, so a single ticket cannot be found by guessing.
+- The buyer-email query is checked for a simple shape (text, `@`, text, a dot, text), not every
+  rule of an email address; the request body uses Bean Validation's `@Email`.
 - The buyer lookup reads every ticket, so it slows as tickets grow; an index by email is the next
   step if it does.
 - A capacity cut that lands at the same instant as a request can let one ticket past it (D6).
