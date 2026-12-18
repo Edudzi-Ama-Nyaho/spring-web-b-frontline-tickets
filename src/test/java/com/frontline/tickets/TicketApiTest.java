@@ -152,6 +152,13 @@ class TicketApiTest {
     }
 
     @Test
+    void blankEmailIsRefusedWith400NamingTheField() throws Exception {
+        issue(1, 2, KEY, "   ")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.buyerEmail").exists());
+    }
+
+    @Test
     void emailLongerThan254CharactersIsRefusedWith400() throws Exception {
         String tooLong = "a".repeat(243) + "@example.com";
 

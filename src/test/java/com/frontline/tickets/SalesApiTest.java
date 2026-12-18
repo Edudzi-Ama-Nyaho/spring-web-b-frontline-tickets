@@ -68,6 +68,12 @@ class SalesApiTest {
     }
 
     @Test
+    void availabilityOfAnUnknownTicketTypeIsRefusedWith404() throws Exception {
+        mockMvc.perform(get("/api/events/1/ticket-types/99/availability"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void salesRevenueKeepsThePricePaidAfterAPriceEdit() throws Exception {
         issue(1, 2, 1);
         issue(1, 2, 2);
@@ -86,6 +92,17 @@ class SalesApiTest {
                 .andExpect(jsonPath("$.ticketTypes[0].name").value("General admission"))
                 .andExpect(jsonPath("$.ticketTypes[0].issued").value(0))
                 .andExpect(jsonPath("$.ticketTypes[0].revenue").value(0.00));
+    }
+
+    @Test
+    void salesShowASoldOutTicketTypeAsSoldOut() throws Exception {
+        for (int number = 1; number <= 5; number++) {
+            issue(2, 3, number);
+        }
+
+        mockMvc.perform(get("/api/events/2/sales"))
+                .andExpect(jsonPath("$.ticketTypes[0].placesLeft").value(0))
+                .andExpect(jsonPath("$.ticketTypes[0].soldOut").value(true));
     }
 
     @Test
