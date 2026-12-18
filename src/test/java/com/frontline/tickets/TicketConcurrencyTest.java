@@ -33,7 +33,7 @@ class TicketConcurrencyTest {
     private static final int THREADS = 40;
     private static final int CONFERENCE_PASS_CAPACITY = 5;
     private static final String KEY = "00000000-0000-0000-0000-000000000001";
-    private static final String AMA = "ama@example.com";
+    private static final String TEST_EMAIL = "ama@example.com";
 
     @Autowired
     private TicketService tickets;
@@ -41,37 +41,38 @@ class TicketConcurrencyTest {
     @Test
     void simultaneousRequestsWithOneKeyIssueOneTicket() throws Exception {
         List<Future<IssuedTicket>> results = runTogether(THREADS,
-                number -> () -> tickets.issue(new TicketInput(1L, 1L, KEY, AMA)));
+                number -> () -> tickets.issue(new TicketInput(1L, 1L, KEY, TEST_EMAIL)));
 
-        long distinctIds = completed(results).stream().map(issued -> issued.ticket().id())
+        long distinctIds = resultsOf(results).stream().map(issued -> issued.ticket().id())
                 .distinct().count();
-        long newlyIssued = completed(results).stream().filter(IssuedTicket::newlyIssued).count();
+        long newlyIssued = resultsOf(results).stream().filter(IssuedTicket::newlyIssued).count();
         assertAll(
                 () -> assertEquals(1, distinctIds),
                 () -> assertEquals(1, newlyIssued),
-                () -> assertEquals(1, tickets.getBuyerTickets(AMA).size()));
+                () -> assertEquals(1, tickets.getBuyerTickets(TEST_EMAIL).size()));
     }
 
     @Test
     void simultaneousRequestsWithDifferentKeysIssueExactlyTheCapacity() throws Exception {
         List<Future<IssuedTicket>> results = runTogether(THREADS,
-                number -> () -> tickets.issue(new TicketInput(2L, 3L, keyNumber(number), AMA)));
+                number -> () -> tickets.issue(
+                        new TicketInput(2L, 3L, keyNumber(number), TEST_EMAIL)));
 
         assertAll(
                 () -> assertEquals(THREADS - CONFERENCE_PASS_CAPACITY,
                         countFailures(results, SoldOutException.class)),
                 () -> assertEquals(CONFERENCE_PASS_CAPACITY,
-                        tickets.getBuyerTickets(AMA).size()));
+                        tickets.getBuyerTickets(TEST_EMAIL).size()));
     }
 
     @Test
     void oneKeyOnTwoTicketTypesAtOnceIssuesOneTicketAndRefusesTheOther() throws Exception {
         List<Future<IssuedTicket>> results = runTogether(2,
-                number -> () -> tickets.issue(new TicketInput(1L, number + 1L, KEY, AMA)));
+                number -> () -> tickets.issue(new TicketInput(1L, number + 1L, KEY, TEST_EMAIL)));
 
         assertAll(
                 () -> assertEquals(1, countFailures(results, IdempotencyKeyReusedException.class)),
-                () -> assertEquals(1, tickets.getBuyerTickets(AMA).size()));
+                () -> assertEquals(1, tickets.getBuyerTickets(TEST_EMAIL).size()));
     }
 
     private static <T> List<Future<T>> runTogether(int threads, IntFunction<Callable<T>> task) {
@@ -90,7 +91,7 @@ class TicketConcurrencyTest {
         return futures;
     }
 
-    private static <T> List<T> completed(List<Future<T>> futures)
+    private static <T> List<T> resultsOf(List<Future<T>> futures)
             throws InterruptedException, ExecutionException {
         List<T> values = new ArrayList<>();
         for (Future<T> future : futures) {

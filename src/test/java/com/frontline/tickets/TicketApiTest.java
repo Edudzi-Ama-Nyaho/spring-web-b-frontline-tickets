@@ -14,6 +14,7 @@ import com.jayway.jsonpath.JsonPath;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Locale;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -36,7 +37,8 @@ class TicketApiTest {
     private static final String ISSUED_AT = "2026-12-17T20:00:00Z";
     private static final String KEY = "00000000-0000-0000-0000-000000000001";
     private static final String OTHER_KEY = "00000000-0000-0000-0000-000000000002";
-    private static final String AMA = "ama@example.com";
+    private static final String TEST_EMAIL = "ama@example.com";
+    private static final String OTHER_EMAIL = "kofi@example.com";
 
     @Autowired
     private MockMvc mockMvc;
@@ -54,7 +56,7 @@ class TicketApiTest {
 
     @Test
     void firstRequestIssuesATicketWith201AndLocation() throws Exception {
-        MvcResult result = issue(1, 2, KEY, AMA)
+        MvcResult result = issue(1, 2, KEY, TEST_EMAIL)
                 .andExpect(status().isCreated())
                 .andReturn();
 
@@ -64,21 +66,21 @@ class TicketApiTest {
 
     @Test
     void ticketCopiesTheTicketTypeAndStampsTheTime() throws Exception {
-        issue(1, 2, KEY, AMA)
+        issue(1, 2, KEY, TEST_EMAIL)
                 .andExpect(jsonPath("$.eventId").value(1))
                 .andExpect(jsonPath("$.ticketTypeId").value(2))
                 .andExpect(jsonPath("$.ticketTypeName").value("Early bird"))
                 .andExpect(jsonPath("$.price").value(100.0))
-                .andExpect(jsonPath("$.buyerEmail").value(AMA))
+                .andExpect(jsonPath("$.buyerEmail").value(TEST_EMAIL))
                 .andExpect(jsonPath("$.issuedAt").value(ISSUED_AT))
                 .andExpect(jsonPath("$.idempotencyKey").doesNotExist());
     }
 
     @Test
     void retryWithTheSameKeyReturns200AndTheSameTicket() throws Exception {
-        String firstId = idOfIssued(1, 2, KEY, AMA);
+        String firstId = idOfIssued(1, 2, KEY, TEST_EMAIL);
 
-        issue(1, 2, KEY, AMA)
+        issue(1, 2, KEY, TEST_EMAIL)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(firstId))
                 .andExpect(header().string("Location", endsWith("/api/tickets/" + firstId)));
@@ -86,16 +88,16 @@ class TicketApiTest {
 
     @Test
     void retryDoesNotIssueASecondTicket() throws Exception {
-        issue(1, 2, KEY, AMA);
-        issue(1, 2, KEY, AMA);
+        issue(1, 2, KEY, TEST_EMAIL);
+        issue(1, 2, KEY, TEST_EMAIL);
 
-        mockMvc.perform(get("/api/tickets").param("buyerEmail", AMA))
+        mockMvc.perform(get("/api/tickets").param("buyerEmail", TEST_EMAIL))
                 .andExpect(jsonPath("$.length()").value(1));
     }
 
     @Test
     void retryWithTheEmailInOtherCapitalsAndSpacesIsTheSameRequest() throws Exception {
-        String firstId = idOfIssued(1, 2, KEY, AMA);
+        String firstId = idOfIssued(1, 2, KEY, TEST_EMAIL);
 
         issue(1, 2, KEY, "  Ama@Example.COM ")
                 .andExpect(status().isOk())
@@ -104,9 +106,9 @@ class TicketApiTest {
 
     @Test
     void sameKeyWithAnotherEmailIsRefusedWith422() throws Exception {
-        issue(1, 2, KEY, AMA);
+        issue(1, 2, KEY, TEST_EMAIL);
 
-        issue(1, 2, KEY, "kofi@example.com")
+        issue(1, 2, KEY, OTHER_EMAIL)
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.message").value(
                         "Idempotency-Key " + KEY + " was already used for a different request"));
@@ -114,17 +116,17 @@ class TicketApiTest {
 
     @Test
     void sameKeyOnAnotherTicketTypeIsRefusedWith422() throws Exception {
-        issue(1, 2, KEY, AMA);
+        issue(1, 2, KEY, TEST_EMAIL);
 
-        issue(1, 1, KEY, AMA).andExpect(status().isUnprocessableContent());
+        issue(1, 1, KEY, TEST_EMAIL).andExpect(status().isUnprocessableContent());
     }
 
     @Test
     void refusedReuseOfAKeyIssuesNothing() throws Exception {
-        issue(1, 2, KEY, AMA);
-        issue(1, 2, KEY, "kofi@example.com");
+        issue(1, 2, KEY, TEST_EMAIL);
+        issue(1, 2, KEY, OTHER_EMAIL);
 
-        mockMvc.perform(get("/api/tickets").param("buyerEmail", "kofi@example.com"))
+        mockMvc.perform(get("/api/tickets").param("buyerEmail", OTHER_EMAIL))
                 .andExpect(jsonPath("$.length()").value(0));
     }
 
@@ -132,14 +134,14 @@ class TicketApiTest {
     void missingKeyIsRefusedWith400NamingTheHeader() throws Exception {
         mockMvc.perform(post("/api/events/1/ticket-types/2/tickets")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(buyerBody(AMA)))
+                        .content(buyerBody(TEST_EMAIL)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fields['Idempotency-Key']").value("is required"));
     }
 
     @Test
     void keyThatIsNotAUuidIsRefusedWith400() throws Exception {
-        issue(1, 2, "1-1-1-1-1", AMA)
+        issue(1, 2, "1-1-1-1-1", TEST_EMAIL)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fields['Idempotency-Key']").value("must be a UUID"));
     }
@@ -169,14 +171,14 @@ class TicketApiTest {
 
     @Test
     void unknownEventIsRefusedWith404() throws Exception {
-        issue(99, 2, KEY, AMA)
+        issue(99, 2, KEY, TEST_EMAIL)
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Event 99 not found"));
     }
 
     @Test
     void ticketTypeOfAnotherEventIsRefusedWith404() throws Exception {
-        issue(2, 1, KEY, AMA)
+        issue(2, 1, KEY, TEST_EMAIL)
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Ticket type 1 not found for event 2"));
     }
@@ -185,7 +187,7 @@ class TicketApiTest {
     void soldOutTicketTypeIsRefusedWith409() throws Exception {
         issueFiveConferencePasses();
 
-        issue(2, 3, keyNumber(6), AMA)
+        issue(2, 3, keyNumber(6), TEST_EMAIL)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("Ticket type 3 for event 2 is sold out"));
     }
@@ -193,50 +195,50 @@ class TicketApiTest {
     @Test
     void soldOutRefusalIssuesNothing() throws Exception {
         issueFiveConferencePasses();
-        issue(2, 3, keyNumber(6), AMA);
+        issue(2, 3, keyNumber(6), TEST_EMAIL);
 
-        mockMvc.perform(get("/api/tickets").param("buyerEmail", AMA))
+        mockMvc.perform(get("/api/tickets").param("buyerEmail", TEST_EMAIL))
                 .andExpect(jsonPath("$.length()").value(0));
     }
 
     @Test
     void capacityCutBelowTheIssuedCountRefusesNewTickets() throws Exception {
-        issue(2, 3, keyNumber(1), AMA);
-        issue(2, 3, keyNumber(2), AMA);
-        issue(2, 3, keyNumber(3), AMA);
+        issue(2, 3, keyNumber(1), TEST_EMAIL);
+        issue(2, 3, keyNumber(2), TEST_EMAIL);
+        issue(2, 3, keyNumber(3), TEST_EMAIL);
         mockMvc.perform(put("/api/events/2/ticket-types/3")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\":\"Conference pass\",\"price\":300.00,\"capacity\":2}"));
 
-        issue(2, 3, keyNumber(4), AMA).andExpect(status().isConflict());
+        issue(2, 3, keyNumber(4), TEST_EMAIL).andExpect(status().isConflict());
     }
 
     @Test
     void capacityCutKeepsTheTicketsAlreadyIssued() throws Exception {
-        issue(2, 3, keyNumber(1), AMA);
-        issue(2, 3, keyNumber(2), AMA);
-        issue(2, 3, keyNumber(3), AMA);
+        issue(2, 3, keyNumber(1), TEST_EMAIL);
+        issue(2, 3, keyNumber(2), TEST_EMAIL);
+        issue(2, 3, keyNumber(3), TEST_EMAIL);
         mockMvc.perform(put("/api/events/2/ticket-types/3")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\":\"Conference pass\",\"price\":300.00,\"capacity\":2}"));
 
-        mockMvc.perform(get("/api/tickets").param("buyerEmail", AMA))
+        mockMvc.perform(get("/api/tickets").param("buyerEmail", TEST_EMAIL))
                 .andExpect(jsonPath("$.length()").value(3));
     }
 
     @Test
     void retryAfterTheEventIsDeletedReturnsTheStoredTicket() throws Exception {
-        String firstId = idOfIssued(1, 2, KEY, AMA);
+        String firstId = idOfIssued(1, 2, KEY, TEST_EMAIL);
         mockMvc.perform(delete("/api/events/1"));
 
-        issue(1, 2, KEY, AMA)
+        issue(1, 2, KEY, TEST_EMAIL)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(firstId));
     }
 
     @Test
     void ticketCanBeReadByIdAfterItsEventIsDeleted() throws Exception {
-        String id = idOfIssued(1, 2, KEY, AMA);
+        String id = idOfIssued(1, 2, KEY, TEST_EMAIL);
         mockMvc.perform(delete("/api/events/1"));
 
         mockMvc.perform(get("/api/tickets/" + id))
@@ -258,8 +260,8 @@ class TicketApiTest {
 
     @Test
     void buyerLookupReturnsEveryTicketOfThatBuyer() throws Exception {
-        issue(1, 2, KEY, AMA);
-        issue(1, 1, OTHER_KEY, "AMA@example.com");
+        issue(1, 2, KEY, TEST_EMAIL);
+        issue(1, 1, OTHER_KEY, TEST_EMAIL.toUpperCase(Locale.ROOT));
 
         mockMvc.perform(get("/api/tickets").param("buyerEmail", " Ama@Example.com "))
                 .andExpect(status().isOk())
@@ -268,7 +270,7 @@ class TicketApiTest {
 
     @Test
     void buyerLookupWithNoTicketsReturnsAnEmptyList() throws Exception {
-        mockMvc.perform(get("/api/tickets").param("buyerEmail", AMA))
+        mockMvc.perform(get("/api/tickets").param("buyerEmail", TEST_EMAIL))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
     }
@@ -281,7 +283,7 @@ class TicketApiTest {
     }
 
     @Test
-    void buyerLookupWithAMalformedEmailIsRefusedWith400() throws Exception {
+    void buyerLookupWithAnInvalidEmailIsRefusedWith400() throws Exception {
         mockMvc.perform(get("/api/tickets").param("buyerEmail", "not-an-email"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fields.buyerEmail").value("must be an email address"));
@@ -290,7 +292,7 @@ class TicketApiTest {
     private ResultActions issue(long eventId, long ticketTypeId, String key, String email)
             throws Exception {
         return mockMvc.perform(post("/api/events/" + eventId + "/ticket-types/" + ticketTypeId
-                        + "/tickets")
+                + "/tickets")
                 .header("Idempotency-Key", key)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(buyerBody(email)));

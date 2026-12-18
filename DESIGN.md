@@ -34,7 +34,7 @@ A **ticket** (new) is one issued place: it uses one place of one ticket type's c
 | --- | --- | --- |
 | `id` | UUID | made by the server |
 | `eventId`, `ticketTypeId` | Long | the path |
-| `ticketTypeName`, `price` | String, BigDecimal | copied from the ticket type when the ticket is issued |
+| `ticketTypeName`, `price` | String, BigDecimal | copied from the ticket type at issue |
 | `buyerEmail` | String | the request body, trimmed and stored in lower case |
 | `issuedAt` | Instant | set by the server |
 | `idempotencyKey` | UUID | the `Idempotency-Key` header; stored, never returned |
@@ -297,12 +297,12 @@ the feature's own files use explicit imports.
 | Area | Test | Expected |
 | --- | --- | --- |
 | Existing | The 12 given tests | all green after every change |
-| Existing | Existing paths in `/v3/api-docs` against `evidence/baseline-api-docs.json` | documentation-only differences (D10) |
+| Existing | `/v3/api-docs` against the baseline in `evidence/` | doc-only differences (D10) |
 | Issue | First request | 201, `Location` to `/api/tickets/{id}`, body as section 2 |
 | Retry | Same key and body again | 200, the same ticket; one ticket stored |
 | Retry | Same key, email in other capitals or with spaces | 200, the same ticket |
 | Retry | Same key after the event is deleted | 200, the stored ticket |
-| Concurrency | Many threads, the same key, started together | one ticket; every response has its ID |
+| Concurrency | Many threads, the same key, started together | one ticket; every response has it |
 | Concurrency | Many threads, different keys, capacity K | exactly K tickets; the rest 409 |
 | Concurrency | The same key on two ticket types at once | one 201, one 422; one ticket |
 | Capacity | Issue 3, cut capacity to 2 by PUT, then a new request | 409; the 3 tickets remain |
@@ -312,7 +312,7 @@ the feature's own files use explicit imports.
 | Errors | Sold out | 409, and the sold count is unchanged |
 | Errors | Same key, different email | 422, and no ticket added |
 | Read | Ticket by ID, also after its event is deleted; unknown ID | 200; 404 |
-| Lookup | By buyer email with tickets; with none; parameter missing | 200 list; 200 empty list; 400 |
+| Lookup | By buyer email: with tickets; with none; no parameter | 200 list; 200 empty list; 400 |
 | Availability | After 2 of 5 issued; unknown ticket type | capacity 5, issued 2, left 3; 404 |
 | Sales | 2 tickets at 100.00, then the price edited to 120.00 | revenue 200.00, not 240.00 |
 | Sales | A ticket type sold out; another with no tickets | sold out true; issued 0, revenue 0.00 |
