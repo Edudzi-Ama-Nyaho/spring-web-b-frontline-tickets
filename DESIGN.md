@@ -58,7 +58,7 @@ to be read: it stands alone even after its ticket type or event is deleted.
 | --- | --- | --- |
 | POST | `/api/events/{eventId}/ticket-types/{ticketTypeId}/tickets` | claim a ticket |
 | GET | `/api/tickets/{ticketId}` | read one ticket |
-| GET | `/api/tickets?buyerEmail={email}` | find a buyer's tickets (disputes) |
+| GET | `/api/tickets?buyerEmail={email}` | internal: a buyer's tickets, for disputes |
 | GET | `/api/events/{eventId}/ticket-types/{ticketTypeId}/availability` | places left (D9) |
 | GET | `/api/events/{eventId}/sales` | sales and revenue per ticket type (D9) |
 
@@ -204,7 +204,9 @@ The details that keep it correct:
 - **A capacity change at the same moment.** The existing PUT on a ticket type does not take part in
   this step, and it must not change. A PUT that lands between the capacity read and the raise can
   let at most one in-flight ticket past a capacity that was just cut. Accepted. That instant is
-  too narrow to hit on purpose, so it is not tested; a cut made before a request is tested.
+  too narrow to hit on purpose with threads, so `TicketRepositoryTest` stages it instead: the
+  capacity supplier cuts the capacity at the moment it is read. A cut made before a request is
+  tested too.
 - **Capacity cut below the tickets already issued.** Issued tickets stay; every new request gets
   409 until the capacity is raised above the number issued, and availability shows 0 places left.
 - **A delete at the same moment.** The existence check and the save are not one step with a delete
@@ -225,9 +227,10 @@ runs as one copy with data in memory; proving it needs tests that fire many requ
 holds the idempotency key, the buyer's email, when it was issued, and the name and price it was
 sold at, so a dispute can be answered from the ticket alone: one ticket per key shows that a retry
 never issued a second ticket. Tickets are found by ID or by buyer email (section 3), including
-after their event or ticket type is deleted. Retries and refused requests are not recorded; an
+after their event or ticket type is deleted. Retries and refused requests are not stored; an
 attempts log was considered and rejected, because the brief asks for the history of purchases, and
-a purchase is an issued ticket.
+a purchase is an issued ticket. They are written to the application log instead (key and ticket
+ID, never the email), so support can trace a retry while the app runs.
 
 **D8. Ticket tiers: designed for, not built.** The founder plans tiers such as standard and VIP,
 "each with its own capacity and price". They can arrive in one of two ways.
@@ -337,13 +340,17 @@ relies on a `sleep`, so a slow machine cannot make them pass or fail by chance.
 
 - One running copy, data in memory: a restart empties issued tickets, as it already empties events.
 - No authentication: a ticket shows the buyer's email, and anyone who knows an email can list that
-  buyer's tickets. Ticket IDs are UUIDs, so a single ticket cannot be found by guessing.
+  buyer's tickets. So the buyer lookup is **internal**, for the support team handling disputes, and
+  must not be reachable from the public website; its OpenAPI entry says so. Authentication is not
+  added here, because putting Spring Security in front of the API would change every existing
+  endpoint. Ticket IDs are UUIDs, so a single ticket cannot be found by guessing; whoever holds a
+  ticket's ID can read it, email included, like a booking reference.
 - The buyer-email query is checked for a simple shape (text, `@`, text, a dot, text), not every
   rule of an email address; the request body uses Bean Validation's `@Email`.
 - The buyer lookup reads every ticket, so it slows as tickets grow; an index by email is the next
   step if it does.
 - A capacity cut that lands at the same instant as a request can let one ticket past it (D6).
-- Retries and refused requests are not recorded (D7).
+- Retries and refused requests are logged, not stored, so a restart loses them (D7).
 - The API has no event cancellation, so nothing tells a buyer that their event has been removed.
 
 Inherited from the starter and kept as it is, because changing it could change how the existing
@@ -357,3 +364,22 @@ endpoints behave:
   adding one would change the existing endpoints' error body.
 - **Style:** the starter's controllers, services and handler keep their wildcard imports, lines over
   100 characters and one-letter names. The feature's own files follow the style rules.
+
+Other findings from the hygiene check (18 Dec 2026) left as they are, and why:
+- **Inherited from the starter:** besides the items above, the seed data in the repository
+  constructors, `fields.put` keeping one error per field, `ApiError` nested in the handler, and
+  `@DirtiesContext` restarting Spring for each given test. Changing them could change the existing
+  endpoints or the given tests.
+- **`SalesService` and `TicketService` use `TicketTypeService`,** not its repository, to reuse the
+  starter's 404 rules rather than copy them.
+- **The repository runs a supplier from the service** (`issueIfAbsent`, `takePlaceIfAvailable`):
+  the check must run inside the atomic step (D6). The decision is written in the service.
+- **"`ticketsById` is written outside the `computeIfAbsent` lock":** not so. `issueAndIndex` runs
+  inside the function that `computeIfAbsent` runs, before the key's entry becomes visible.
+- **The two maps and the full scans:** both maps are written in that one step; the scans and their
+  cost are listed above.
+- **The sales view counts stored tickets** rather than reading the sold count (D9), so it can show
+  revenue and deleted ticket types. For a moment while a ticket is being issued, the two can differ
+  by one.
+- **Naming and structure opinions** (`calculateTotalRevenue`, `takePlaceIfAvailable`'s `Long` key,
+  which is the tier seam from D8, `MONEY_SCALE`): kept as approved.

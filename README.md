@@ -32,7 +32,7 @@ Data is held in memory: nothing to install, and a restart starts from the sample
 ## Run it, in this order
 
 1. **Run the tests:** `mvn test`. In IntelliJ: Maven panel, Lifecycle, `test`.
-   Success: `Tests run: 53, Failures: 0, Errors: 0, Skipped: 0` and `BUILD SUCCESS`.
+   Success: `Tests run: 54, Failures: 0, Errors: 0, Skipped: 0` and `BUILD SUCCESS`.
 2. **Start the API:** `mvn spring-boot:run`, or run `TicketsApiApplication`.
    Success: a log line containing `Started TicketsApiApplication`.
 3. **Open the API description:** `http://localhost:8080/swagger-ui.html`.
@@ -77,7 +77,7 @@ New:
 | --- | --- | --- |
 | POST | `/api/events/{eventId}/ticket-types/{ticketTypeId}/tickets` | Claim one ticket |
 | GET | `/api/tickets/{ticketId}` | Fetch one ticket |
-| GET | `/api/tickets?buyerEmail=` | List a buyer's tickets, oldest first |
+| GET | `/api/tickets?buyerEmail=` | Internal: a buyer's tickets, for disputes |
 | GET | `/api/events/{eventId}/ticket-types/{ticketTypeId}/availability` | Places left |
 | GET | `/api/events/{eventId}/sales` | Sales and revenue per ticket type |
 
@@ -89,7 +89,7 @@ DESIGN.md section 4 and D4.
 
 ## The tests
 
-53 tests: the 12 given tests, unchanged, and 41 new ones.
+54 tests: the 12 given tests, unchanged, and 42 new ones.
 
 | Class | Tests | What it checks |
 | --- | --- | --- |
@@ -97,6 +97,7 @@ DESIGN.md section 4 and D4.
 | `TicketApiTest` | 27 | Issue, retry, every error code, reads, the buyer lookup, capacity cuts |
 | `TicketConcurrencyTest` | 3 | 40 threads: one key; many keys on 5 places; one key, two types |
 | `SalesApiTest` | 11 | Availability and event sales, including a price edit and a deleted type |
+| `TicketRepositoryTest` | 1 | A capacity cut at the instant it is read: at most one ticket past |
 
 **CI:** GitHub Actions (`.github/workflows/ci.yml`) runs `mvn test` with JDK 21 on every push to
 any branch and on every pull request to `main`.
@@ -106,9 +107,8 @@ and `simultaneousRequestsWithOneKeyIssueOneTicket`. The no-overselling test:
 `simultaneousRequestsWithDifferentKeysIssueExactlyTheCapacity`.
 
 **Not covered:**
-- A capacity cut that lands in the same instant as a claim (D6). The window is too narrow to hit on
-  purpose, so a test would pass or fail by luck. A cut made before a claim is tested.
-- A delete of the event or ticket type in the same instant as a claim (D6), for the same reason.
+- A delete of the event or ticket type in the same instant as a claim (D6). The window is too
+  narrow to hit on purpose, so a test with threads would pass or fail by luck.
 - Restarts (data is in memory) and speed with very many tickets (DESIGN.md section 9).
 
 ## How to extend it
@@ -142,9 +142,9 @@ Java packages are under `src/main/java/com/frontline/tickets/`.
 ## Known limits
 
 The full list, with reasons, is DESIGN.md section 9. In short: data lives in memory in one running
-copy; there is no authentication, so anyone who knows an email can list that buyer's tickets; the
-buyer lookup and the event sales view read every ticket, so they slow as tickets grow; and retries
-and refusals are not recorded.
+copy; there is no authentication, so the buyer lookup is internal, for the support team, and must
+not be reachable from the public website; the buyer lookup and the event sales view read every
+ticket, so they slow as tickets grow; and retries and refusals are logged, not stored.
 
 Kept from the starter on purpose (DESIGN.md section 9): its dependencies, which a scan flagged as
 vulnerable, are not upgraded; a body that is not valid JSON gets Spring Boot's default error, not

@@ -96,8 +96,10 @@ public class TicketController {
     }
 
     @GetMapping("/api/tickets")
-    @Operation(summary = "List a buyer's tickets, oldest first",
-            description = "For disputes. The email is compared trimmed and ignoring case.")
+    @Operation(summary = "Internal: list a buyer's tickets, oldest first",
+            description = "For the support team handling disputes. There is no authentication, "
+                    + "so this endpoint must not be reachable from the public website "
+                    + "(DESIGN.md section 9). The email is compared trimmed and ignoring case.")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "The buyer's tickets; empty if none",
                 content = @Content(array = @ArraySchema(

@@ -15,11 +15,15 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /** Issues tickets once per idempotency key and refuses when a ticket type is sold out. */
 @Service
 public class TicketService {
+
+    private static final Logger log = LoggerFactory.getLogger(TicketService.class);
 
     /** The request header that carries the client's idempotency key (DESIGN.md D3). */
     public static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
@@ -54,12 +58,15 @@ public class TicketService {
         });
 
         if (newlyIssued.get()) {
+            log.info("Issued ticket {} for key {}", ticket.id(), key);
             return new IssuedTicket(toResponse(ticket), true);
         }
         if (!isSameRequest(ticket, input)) {
+            log.info("Refused key {}: already used for a different request", key);
             throw new IdempotencyKeyReusedException(
                     "Idempotency-Key " + key + " was already used for a different request");
         }
+        log.info("Returned ticket {} again for retried key {}", ticket.id(), key);
         return new IssuedTicket(toResponse(ticket), false);
     }
 
@@ -97,6 +104,8 @@ public class TicketService {
                 soldCountKey(input.ticketTypeId()),
                 () -> placeOnSale(input.eventId(), input.ticketTypeId()).capacity());
         if (!placeTaken) {
+            log.info("Refused key {}: ticket type {} of event {} is sold out",
+                    key, input.ticketTypeId(), input.eventId());
             throw new SoldOutException("Ticket type " + input.ticketTypeId()
                     + " for event " + input.eventId() + " is sold out");
         }
